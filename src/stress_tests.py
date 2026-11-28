@@ -62,6 +62,22 @@ CORRUPTIONS = {
 }
 
 
+def plot_stress_grid(grid, output_path):
+    subset = grid[grid["condition"] != "clean"]
+    labels = subset["condition"].str.replace("_", " ").str.replace("/", ", ")
+    fig, axes = plt.subplots(1, 2, sharey=True, layout="constrained",
+                             figsize=(9, max(3, len(subset) * 0.34)))
+    for axis, column, title in (
+        (axes[0], "delta_dice", "Dice"), (axes[1], "delta_uncertainty", "ambiguity"),
+    ):
+        axis.barh(labels, subset[column], color="#34798a")
+        axis.axvline(0, color="black", lw=0.7)
+        axis.set_xlabel(f"Mean paired change in {title}")
+    axes[0].invert_yaxis()
+    fig.savefig(output_path, dpi=150)
+    plt.close(fig)
+
+
 def run_stress_testing(config_path, checkpoint_override=None, selected=None, *, boundary_metrics=False):
     config = load_config(config_path)
     torch.set_num_threads(config["project"].get("threads", 4))
@@ -129,16 +145,7 @@ def run_stress_testing(config_path, checkpoint_override=None, selected=None, *, 
     grid = grid.reset_index()
     grid.to_csv(metrics / "stress_grid.csv", index=False)
     print(grid.to_string(index=False))
-    fig, axes = plt.subplots(1, 2, figsize=(8, max(3, len(options) * 0.34)))
-    for axis, column, title in (
-        (axes[0], "delta_dice", "Dice"), (axes[1], "delta_uncertainty", "Mean ambiguity"),
-    ):
-        subset = grid[grid["condition"] != "clean"]
-        axis.barh(subset["condition"], subset[column], color="#34798a")
-        axis.axvline(0, color="black", lw=0.7)
-        axis.set_xlabel(f"Mean paired change in {title}")
-    fig.savefig(figures / "stress_test_degradation.png", dpi=150, bbox_inches="tight")
-    plt.close(fig)
+    plot_stress_grid(grid, figures / "stress_test_degradation.png")
     return grid
 
 
