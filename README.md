@@ -1,6 +1,6 @@
 # P32 · Polyp Segmentation with Explicit Pixel-Level Uncertainty
 
-CS-UCS532 Open Challenge. Given one RGB colonoscopy frame, segment the visible polyp and show where the previous saliency estimate supplied ambiguous context to the last refinement stage.
+CS-UCS532 Open Challenge, Track A Research Project. Given one RGB colonoscopy frame, segment the visible polyp and show where the previous saliency estimate supplied ambiguous context to the last refinement stage. The project reproduces a U-Net baseline on its held-out Kvasir-SEG split and evaluates an uncertainty-aware extension.
 
 ## Reproduce
 
@@ -15,6 +15,14 @@ bash run_all.sh
 The last command verifies and extracts the official dataset archive, creates the split, trains all three networks, freezes each validation-selected checkpoint and threshold, evaluates the held-out test set, exports diagnostic figures, and runs the corruption study. The main table appears in `outputs/kvasir/tables/main_table.csv`. It is generated from scratch. Downloads and run outputs stay local. For an offline benchmark rerun, place the official archive at `data/kvasir-seg.zip` before starting.
 
 A fresh local clone reproduced the recorded tables and training histories byte for byte. An independent Windows run completed the same command and preserved the model ranking. It selected different validation thresholds and produced different numerical scores. The [hosted run](https://github.com/pchitravanshibe24-droid/UCS532-P32-Polyp-Segmentation/actions/runs/44798481575), [hosted table](results/tables/hosted_main_table.csv), and [metric deltas](results/logs/hosted-comparison.log) record the cross-environment comparison.
+
+To verify the report using the exact trained models, extract the course ZIP and pass its checkpoint directory:
+
+```bash
+bash run_all.sh --frozen-checkpoints "/path/to/extracted/results/checkpoints"
+```
+
+This verifies the three checkpoint checksums and the split fingerprints, reruns inference on the held-out images, and compares the regenerated `outputs/kvasir_frozen/tables/main_table.csv` with the committed table. It also regenerates the proposal's HD95 and foreground calibration metrics, negative controls, and complete corruption grid. The outputs stay separate from the training run.
 
 ```bash
 bash run_all.sh --smoke
@@ -39,6 +47,7 @@ The smoke run generates 20 synthetic pairs and exercises train–reload–evalua
 - **U-Net** is the implementation already in this repository and serves as the deterministic baseline.
 - **Two-region ablation** retrains the same compact UACANet after removing the uncertain context token from attention. The remaining foreground/background weights and parameter shapes are retained. Its treatment effect is conditional on this split and seed.
 - **Extension** checks a test slice based on the median training-mask area. The robustness study pairs each clean prediction with fixed moderate blur and lower brightness for the same test image. Uncertainty association is measured descriptively using quantile bins and error AUROC. UACA ambiguity is based on previous saliency near 0.5. Predictive entropy uses final segmentation probabilities. MC Dropout remains available only as a separate option for compatible U-Net checkpoints.
+- **Proposal follow-up** evaluates the fixed checkpoints and thresholds against the full planned corruption grid and adds boundary distance, calibration, and controls. The [proposal metrics](results/tables/proposal_metrics.csv) and [full stress grid](results/tables/proposal_stress_grid.csv) record these results.
 
 <!-- RESULTS_TABLE -->
 

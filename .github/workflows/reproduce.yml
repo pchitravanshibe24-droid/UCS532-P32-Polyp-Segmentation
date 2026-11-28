@@ -8,6 +8,7 @@ on:
       - 'src/**'
       - 'scripts/**'
       - 'tests/**'
+      - 'pytest.ini'
       - 'requirements.txt'
       - 'run_all.sh'
       - 'app.py'

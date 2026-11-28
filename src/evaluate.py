@@ -45,7 +45,7 @@ def save_panels(path, panels):
         raise OSError(f"Failed to write {path}")
 
 
-def evaluate_test_set(config_path, checkpoint_override=None, mc_passes_override=None):
+def evaluate_test_set(config_path, checkpoint_override=None, mc_passes_override=None, *, proposal_metrics=False):
     config = load_config(config_path)
     torch.set_num_threads(config["project"].get("threads", 4))
     seed = config["project"]["seed"]
@@ -66,6 +66,9 @@ def evaluate_test_set(config_path, checkpoint_override=None, mc_passes_override=
     print(f"Test pairs: {len(dataset)} | Seed {seed} | threshold {threshold} | checkpoint epoch {checkpoint['epoch']}")
 
     rows, uncertainties, entropies, errors = [], [], [], []
+    bin_count = 10
+    histogram = np.zeros((3, bin_count))
+    shuffle_rng = np.random.default_rng(seed)
     for idx in range(len(dataset)):
         rgb, mask, _, _, _ = dataset.load_raw(idx)
         gt = binarize_mask(mask, mask_threshold)
@@ -75,12 +78,20 @@ def evaluate_test_set(config_path, checkpoint_override=None, mc_passes_override=
         entropy = result["entropy_map"]
         ambiguity = uaca if uaca is not None else entropy
         case = f"case_{idx + 1:03d}"
-        metrics = compute_single_sample_metrics(pred, gt)
+        metrics = compute_single_sample_metrics(pred, gt, compute_hd95=proposal_metrics)
         row = {
             "case": case, **metrics, "mae": float(np.abs(probability - gt).mean()),
             "gt_area": float(gt.mean()), "pred_area": float(pred.mean()),
             "mean_uncertainty": float(ambiguity.mean()), "mean_entropy": float(entropy.mean()),
         }
+        if proposal_metrics:
+            probabilities, labels = probability.ravel(), gt.ravel()
+            bins = np.minimum((probabilities * bin_count).astype(np.int32), bin_count - 1)
+            histogram[0] += np.bincount(bins, minlength=bin_count)
+            histogram[1] += np.bincount(bins, weights=probabilities, minlength=bin_count)
+            histogram[2] += np.bincount(bins, weights=labels, minlength=bin_count)
+            shuffled = shuffle_rng.permutation(labels).reshape(gt.shape)
+            row["shuffled_mask_dice"] = compute_single_sample_metrics(pred, shuffled)["dice"]
         grid = size[::-1]
         small_map = cv2.resize(ambiguity, grid)
         small_gt = cv2.resize(gt, grid, interpolation=cv2.INTER_NEAREST)
@@ -129,6 +140,30 @@ def evaluate_test_set(config_path, checkpoint_override=None, mc_passes_override=
         if frame[f"{region}_uncertainty"].notna().any() else None
         for region in REGIONS
     }
+    if proposal_metrics:
+        counts, prob_sum, label_sum = histogram
+        valid = counts > 0
+        bins = pd.DataFrame({
+            "lower": np.arange(bin_count)[valid] / bin_count,
+            "upper": (np.arange(bin_count)[valid] + 1) / bin_count,
+            "pixels": counts[valid].astype("int64"),
+            "mean_probability": prob_sum[valid] / counts[valid],
+            "foreground_frequency": label_sum[valid] / counts[valid],
+        })
+        bins.to_csv(metrics_dir / "foreground_calibration.csv", index=False)
+        hd95 = frame["hd95"].dropna()
+        random_scores = np.random.default_rng(seed).random(pooled_errors.size)
+        random_auroc = compute_uncertainty_error_bins(random_scores, pooled_errors)["error_detection_auroc"]
+        summary["proposal_metrics"] = {
+            "hd95_mean_px": float(hd95.mean()) if len(hd95) else None,
+            "hd95_std_px": float(hd95.std(ddof=0)) if len(hd95) else None,
+            "hd95_defined": len(hd95),
+            "foreground_ece": float(np.abs(prob_sum - label_sum).sum() / counts.sum()),
+            "all_background_dice": float((frame["gt_area"] == 0).mean()),
+            "all_foreground_dice": float((2 * frame["gt_area"] / (1 + frame["gt_area"])).mean()),
+            "shuffled_mask_dice": float(frame["shuffled_mask_dice"].mean()),
+            "random_error_auroc": random_auroc if math.isfinite(random_auroc) else None,
+        }
     (metrics_dir / "summary.json").write_text(json.dumps(summary, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     print(" | ".join(f"{metric} {summary['metrics_macro_mean'][metric]:.6f}" for metric in METRICS))
     return summary

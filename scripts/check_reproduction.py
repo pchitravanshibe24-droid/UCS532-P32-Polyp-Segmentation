@@ -17,13 +17,17 @@ def compare(reference_path, actual_path):
     if not actual[["n", "parameters"]].equals(reference[["n", "parameters"]]):
         raise ValueError("Replay test counts or model sizes differ from the reference.")
     print("Frozen epoch and threshold")
-    print(reference[IDENTIFIERS].join(actual[IDENTIFIERS], lsuffix="_reference", rsuffix="_replay").to_string())
+    selections = pd.concat(
+        [reference[IDENTIFIERS].add_suffix("_reference"), actual[IDENTIFIERS].add_suffix("_replay")],
+        axis=1,
+    )
+    print(selections.to_string(index_names=False))
     kinds = [f"{column}_{stat}" for stat in ("mean", "std") for column in COLUMNS]
     delta = actual[kinds] - reference[kinds]
     if not np.isfinite(delta.to_numpy()).all():
         raise ValueError("Replay or reference metrics are nonfinite.")
     print("Metric delta (replay minus recorded)")
-    print(delta.to_string(float_format=lambda x: f"{x:+.8f}"))
+    print(delta.to_string(index_names=False, float_format=lambda x: f"{x:+.8f}"))
     print(f"Largest absolute delta: {delta.abs().to_numpy().max():.8f}")
     print(f"All means and standard deviations match at four decimals: "
           f"{reference[kinds].round(4).equals(actual[kinds].round(4))}")

@@ -21,11 +21,13 @@ def summarize(run_dir):
     run_dir = Path(run_dir)
     tables = ensure_dir(run_dir / "tables")
     figures = ensure_dir(run_dir / "figures")
-    rows, models = [], {}
+    rows, models, proposal_rows = [], {}, []
     for variant in VARIANTS:
         metrics = run_dir / variant / "metrics"
         record = json.loads((metrics / "summary.json").read_text())
         models[variant] = pd.read_csv(metrics / "test_metrics.csv")
+        if "proposal_metrics" in record:
+            proposal_rows.append({"model": variant, **record["proposal_metrics"]})
         rows.append({
             "model": variant, "name": NAMES[variant], "n": record["test_sample_count"],
             "epoch": record["epoch"], "threshold": record["threshold"],
@@ -36,6 +38,20 @@ def summarize(run_dir):
     table = pd.DataFrame(rows)
     table.to_csv(tables / "main_table.csv", index=False)
     print(table[["name", "epoch", "threshold", *(f"{m}_mean" for m in METRICS)]].to_string(index=False))
+    if proposal_rows:
+        proposal_table = pd.DataFrame(proposal_rows)
+        proposal_table.to_csv(tables / "proposal_metrics.csv", index=False)
+        print(proposal_table.to_string(index=False))
+        fig, axis = plt.subplots(figsize=(5.8, 4))
+        axis.plot([0, 1], [0, 1], color="black", linestyle="--", label="Perfect calibration")
+        for variant in VARIANTS:
+            bins = pd.read_csv(run_dir / variant / "metrics" / "foreground_calibration.csv")
+            axis.plot(bins.mean_probability, bins.foreground_frequency, "o-", label=NAMES[variant])
+        axis.set(xlim=(0, 1), ylim=(0, 1), xlabel="Mean predicted foreground probability",
+                 ylabel="Observed foreground fraction")
+        axis.legend()
+        fig.savefig(figures / "foreground_calibration.png", dpi=160, bbox_inches="tight")
+        plt.close(fig)
 
     main = models["uacanet"].set_index("case")
     comparisons = []
